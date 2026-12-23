@@ -59,3 +59,26 @@ def test_direction_test_detects_skill():
     s = rng.normal(size=2000)
     y = s + rng.normal(size=2000)
     assert F.direction_test(y, s)["p"] < 0.01
+
+
+def test_quarterly_series_wait_for_the_quarter_to_end():
+    f = F.load_fundamentals()
+    aud = f[f.currency == "AUD"].set_index("date")["infl_diff"]
+    chf = f[f.currency == "CHF"].set_index("date")["unemp_diff"]
+    cpi = F.yoy_inflation(F.read_series(F.CPI_SERIES["AUD"]))
+    us_cpi = F.yoy_inflation(F.read_series(F.CPI_SERIES["US"]))
+    # the first quarter of 2015 (stamped January) first appears in April, before the one-month lag is added
+    assert aud.loc["2015-04-01"] == pytest.approx(cpi.loc["2015-01-01"] - us_cpi.loc["2015-04-01"])
+    un, us = F.read_series(F.UNEMP_SERIES["CHF"]), F.read_series(F.UNEMP_SERIES["US"])
+    assert chf.loc["2015-04-01"] == pytest.approx(un.loc["2015-01-01"] - us.loc["2015-04-01"])
+
+
+def test_panel_clark_west_counts_months_not_currency_months():
+    rng = np.random.default_rng(3)
+    months, k = 300, 6
+    dates = np.repeat(np.arange(months), k)
+    pred = np.repeat(rng.normal(scale=0.3, size=months), k)
+    y = np.repeat(rng.normal(size=months), k)  # every currency moves alike: 300 observations, not 1,800
+    one = F.clark_west(y[::k], pred[::k])["stat"]
+    assert F.clark_west_panel(y, pred, dates)["stat"] == pytest.approx(one, rel=0.02)
+    assert abs(F.clark_west(y, pred)["stat"]) > 2 * abs(one)

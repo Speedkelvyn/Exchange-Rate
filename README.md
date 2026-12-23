@@ -12,8 +12,10 @@ Can models beat the random walk in exchange rates? Two out-of-sample studies, bu
 ## Findings
 
 - GARCH does not beat the random walk for daily returns (R²_OS 0.10%, Clark-West p = 0.08), but it does forecast volatility.
-- In the monthly panel (January 2012 to mid-2025, 872 forecasts), no model beats the random walk overall: R²_OS is −0.11% for the Elastic Net, −4.60% for the DNN and −1.53% for the ensemble.
-- In high-risk months (VIX above its historical median) the DNN does beat the random walk: R²_OS +1.68%, Clark-West p = 0.04. In calm months it does much worse.
+- In the monthly panel (January 2012 to mid-2025, 875 forecasts), no model beats the random walk: R²_OS is −0.11% for the Elastic Net, −5.25% for the DNN and −1.87% for the ensemble.
+- In high-risk months (VIX above its historical median) the DNN has a small positive R²_OS of 1.15%, but it is not significant: p = 0.12 with standard errors clustered by month. Treating the six currencies in a month as independent would give p = 0.05, which overstates the evidence.
+
+**Correction, December 2026.** An earlier version called the high-risk result significant (p = 0.04). It pooled currencies as if independent and used two quarterly series before their quarter had ended. Both are fixed, with tests.
 
 ## Layout
 

@@ -12,12 +12,13 @@ Design rules that keep the out-of-sample test honest:
 1. Every exchange rate is expressed as USD per unit of foreign currency, so a positive return always
    means the foreign currency appreciated against the dollar.
 2. Macro fundamentals enter with a one-month publication lag: the forecast made at the end of month t
-   only uses CPI, unemployment and rates for month t-1 or earlier.
+   only uses CPI, unemployment and rates for month t-1 or earlier. Quarterly series (Australian CPI, Swiss
+   unemployment) are used only after their quarter has ended and one further month has passed.
 3. Nothing is fitted on test data: scaling, model selection and early stopping all use the training
    window that ends at the forecast date. There is no outlier filtering on the target.
 4. Missing values are never replaced with zero. A currency-month without its fundamentals is dropped.
 5. The forecast is made every month (not every fifth month) and evaluated with the Clark-West test,
-   which is the right test for a model nested against the random walk.
+   which is the right test for a model nested against the random walk, clustered by month in the panel.
 """
 
 from __future__ import annotations
@@ -115,11 +116,27 @@ def yoy_inflation(index: pd.Series) -> pd.Series:
     return 100 * np.log(index / index.shift(lag))
 
 
+def known_from(s: pd.Series, raw_index: pd.DatetimeIndex) -> pd.Series:
+    """Move a quarterly series (stamped at the first month of its quarter) three months later.
+
+    A figure stamped January covers January to March and is published in April or May. Together with the
+    one-month lag applied to every fundamental it is first used at the end of the month after that. Monthly
+    series are returned unchanged.
+    """
+    quarterly = raw_index.to_series().diff().dt.days.median() > 45
+    return s.shift(3, freq="MS") if quarterly else s
+
+
 def load_fundamentals(raw: pathlib.Path = RAW) -> pd.DataFrame:
     """Long panel (date, currency) of foreign-minus-US rate, inflation and unemployment differentials."""
     rates = {k: to_monthly(read_series(v, raw), 0) for k, v in RATE_SERIES.items()}
-    infl = {k: to_monthly(yoy_inflation(read_series(v, raw)).dropna()) for k, v in CPI_SERIES.items()}
-    unemp = {k: to_monthly(read_series(v, raw)) for k, v in UNEMP_SERIES.items()}
+    infl, unemp = {}, {}
+    for k, v in CPI_SERIES.items():
+        x = read_series(v, raw)
+        infl[k] = known_from(to_monthly(yoy_inflation(x).dropna()), x.index)
+    for k, v in UNEMP_SERIES.items():
+        x = read_series(v, raw)
+        unemp[k] = known_from(to_monthly(x), x.index)
     frames = []
     for ccy in CURRENCIES:
         f = pd.DataFrame(
@@ -248,6 +265,23 @@ def clark_west(actual: np.ndarray, pred: np.ndarray, bench: np.ndarray | None = 
     return {"stat": t, "p": 1 - stats.norm.cdf(t)}
 
 
+def clark_west_panel(
+    actual: np.ndarray, pred: np.ndarray, dates: np.ndarray, bench: np.ndarray | None = None
+) -> dict:
+    """Clark-West test for a panel, with standard errors clustered by month.
+
+    Six dollar exchange rates move together within a month (correlations of 0.2 to 0.8), so pooling the
+    currency-months as if they were independent makes the p-value too small. Here each month is one cluster
+    and the p-value comes from a t distribution with (months - 1) degrees of freedom. One-sided.
+    """
+    bench = np.zeros_like(actual) if bench is None else bench
+    f = (actual - bench) ** 2 - ((actual - pred) ** 2 - (bench - pred) ** 2)
+    u = pd.Series(f - f.mean()).groupby(np.asarray(dates)).sum()
+    g = len(u)
+    t = f.mean() / (math.sqrt((u**2).sum() * g / (g - 1)) / len(f))
+    return {"stat": t, "p": float(1 - stats.t.cdf(t, g - 1))}
+
+
 def diebold_mariano(actual: np.ndarray, pred_a: np.ndarray, pred_b: np.ndarray, lags: int = 0) -> dict:
     """Diebold-Mariano test on squared errors. Negative statistic: model A is more accurate. Two-sided p."""
     d = (actual - pred_a) ** 2 - (actual - pred_b) ** 2
@@ -288,7 +322,11 @@ def summarise(results: pd.DataFrame, models: dict[str, str], lags: int = 0) -> p
     rows = []
     for name, col in models.items():
         pred = results[col].to_numpy()
-        cw = clark_west(actual, pred, lags=lags)
+        cw = (
+            clark_west_panel(actual, pred, results["date"].to_numpy())
+            if "currency" in results
+            else clark_west(actual, pred, lags=lags)
+        )
         dt = direction_test(actual, pred)
         rows.append(
             {

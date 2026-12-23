@@ -1,12 +1,12 @@
 ---
 title: "Can Models Beat the Random Walk in Exchange Rates?"
 subtitle: "A daily volatility benchmark and a monthly macro-risk panel, 1999–2025"
-description-meta: "Can machine learning beat the random walk in exchange rates? Out-of-sample GARCH, Elastic Net and neural-network forecasts for six currencies; gains appear only in high-risk months."
+description-meta: "Can machine learning beat the random walk in exchange rates? Out-of-sample GARCH, Elastic Net and neural-network forecasts for six currencies; no model beats it, and an apparent gain in high-risk months is not statistically significant."
 author: "Kelvin Afful"
 date: last-modified
 date-format: "D MMMM YYYY"
 abstract: |
-  Using only information available at each forecast date, I test two ways of beating the random walk in exchange rates. For daily USD/JPY, an AR(1)-GARCH(1,1) model does not forecast returns better than a random walk, but it forecasts volatility well. In a monthly panel of six major currencies against the US dollar (2012–2025 out of sample), an Elastic Net, a deep neural network and their ensemble fed with interest-rate, inflation and unemployment differentials interacted with global risk (VIX, geopolitical risk, policy uncertainty) do not beat the random walk overall. The neural network does beat it in high-risk months, the state in which theory says fundamentals should matter, and loses in calm months. The results replace an earlier version of this project whose positive headline came from data and look-ahead errors.
+  Using only information available at each forecast date, I test two ways of beating the random walk in exchange rates. For daily USD/JPY, an AR(1)-GARCH(1,1) model does not forecast returns better than a random walk, but it forecasts volatility well. In a monthly panel of six major currencies against the US dollar (2012–2025 out of sample), an Elastic Net, a deep neural network and their ensemble fed with interest-rate, inflation and unemployment differentials interacted with global risk (VIX, geopolitical risk, policy uncertainty) do not beat the random walk overall. The neural network has a small positive out-of-sample R² in high-risk months, the state in which theory says fundamentals should matter, but it is not statistically significant once the correlation of the six currencies within a month is allowed for. The results replace an earlier version of this project whose positive headline came from data and look-ahead errors.
 output-file: index.html
 format:
   html:
@@ -93,7 +93,7 @@ Markdown(cov.to_markdown(index=False))
 Three construction choices matter for the results:
 
 1. **One quote convention.** Every rate is expressed as US dollars per unit of foreign currency, so a positive return always means the foreign currency strengthened. (The raw FRED series quote EUR, GBP and AUD that way but JPY, CHF and CAD the other way; pooling them unconverted would give the same signal opposite meanings.)
-2. **Real-time information.** The forecast for month $t+1$ is made at the end of month $t$. Inflation, unemployment and interest rates enter with a one-month publication lag, geopolitical risk and policy uncertainty with a one-month lag, and the VIX as its month-$t$ average, which is known by then.
+2. **Real-time information.** The forecast for month $t+1$ is made at the end of month $t$. Inflation, unemployment and interest rates enter with a one-month publication lag, quarterly series (Australian CPI, Swiss unemployment) only after their quarter has ended, geopolitical risk and policy uncertainty with a one-month lag, and the VIX as its month-$t$ average, which is known by then.
 3. **No filling with zero, no trimming of the target.** A currency-month without its fundamentals is dropped. Japanese CPI on FRED ends in June 2021 and euro-area unemployment in January 2023, so those currencies leave the panel then.
 
 The panel has `{python} f"{len(panel):,}"` currency-months and `{python} len([c for c in panel.columns if c not in ('date','currency','target')])` predictors: the three differentials (foreign minus US), the three risk states, one- and three-month momentum, the nine fundamental × state interactions, and two further lags of each differential. Each interaction scales a differential by the state relative to its own history up to that month, so it measures "this fundamental, in an unusually risky month".
@@ -210,13 +210,13 @@ $$
 R^2_{OS} = 1-\frac{\sum_{c,t}\left(r_{c,t+1}-\hat r_{c,t+1}\right)^2}{\sum_{c,t} r_{c,t+1}^2},
 $$
 
-which is positive when the model beats the random walk. Because each model nests the random walk (all coefficients zero), significance is judged with the Clark and West (2007) test rather than Diebold-Mariano, which is undersized for nested comparisons. Direction forecasts are tested with Pesaran and Timmermann (1992).
+which is positive when the model beats the random walk. Because each model nests the random walk (all coefficients zero), significance is judged with the Clark and West (2007) test rather than Diebold-Mariano, which is undersized for nested comparisons. The six dollar exchange rates move together (monthly correlations of 0.2 to 0.8), so the panel test clusters its standard errors by month: 160 months count as 160 observations, not 875. Direction forecasts are tested with Pesaran and Timmermann (1992).
 
 ## Results
 
 ```{python}
 #| label: tbl-panel
-#| tbl-cap: "Out-of-sample performance, all currencies pooled, January 2012 – end of sample. CW: Clark-West one-sided p-value (H₀: no improvement over the random walk). PT: Pesaran-Timmermann p-value for direction."
+#| tbl-cap: "Out-of-sample performance, all currencies pooled, January 2012 – end of sample. CW: Clark-West one-sided p-value, clustered by month (H₀: no improvement over the random walk). PT: Pesaran-Timmermann p-value for direction."
 summ = F.summarise(fc, MODELS)
 summ.insert(2, "", summ["CW p-value"].map(stars))
 table(summ, {"R²_OS (%)": "{:.2f}", "CW stat": "{:.2f}", "CW p-value": "{:.3f}", "RMSE": "{:.3f}", "Hit rate (%)": "{:.1f}", "PT p-value": "{:.3f}"})
@@ -229,7 +229,7 @@ N_FC, N_MONTHS = len(fc), fc["date"].nunique()
 best = S["R²_OS (%)"].idxmax()
 ```
 
-Over `{python} N_MONTHS` months and `{python} f"{N_FC:,}"` currency-month forecasts, none of the three models beats the random walk: out-of-sample $R^2$ is `{python} f"{S.loc['Elastic Net', 'R²_OS (%)']:.2f}"`% for the Elastic Net, `{python} f"{S.loc['Deep neural network', 'R²_OS (%)']:.2f}"`% for the DNN and `{python} f"{S.loc['Ensemble (EN + DNN)', 'R²_OS (%)']:.2f}"`% for the ensemble, and no Clark-West statistic is positive. The Elastic Net is honest about this: cross-validation chooses a penalty strong enough to set the forecast to exactly zero in `{python} f"{100 * (fc['enet'] == 0).mean():.0f}"`% of currency-months, so it is almost the random walk itself. The DNN takes larger positions; its forecasts vary about ten times as much as the Elastic Net's, and the extra variance costs more in squared error than its signal adds. Its direction forecasts are right `{python} f"{S.loc['Deep neural network', 'Hit rate (%)']:.1f}"`% of the time, marginally significant by the Pesaran-Timmermann test (p = `{python} f"{S.loc['Deep neural network', 'PT p-value']:.3f}"`).
+Over `{python} N_MONTHS` months and `{python} f"{N_FC:,}"` currency-month forecasts, none of the three models beats the random walk: out-of-sample $R^2$ is `{python} f"{S.loc['Elastic Net', 'R²_OS (%)']:.2f}"`% for the Elastic Net, `{python} f"{S.loc['Deep neural network', 'R²_OS (%)']:.2f}"`% for the DNN and `{python} f"{S.loc['Ensemble (EN + DNN)', 'R²_OS (%)']:.2f}"`% for the ensemble, and no Clark-West statistic is positive. The Elastic Net is honest about this: cross-validation chooses a penalty strong enough to set the forecast to exactly zero in `{python} f"{100 * (fc['enet'] == 0).mean():.0f}"`% of currency-months, so it is almost the random walk itself. The DNN takes larger positions; its forecasts vary about ten times as much as the Elastic Net's, and the extra variance costs more in squared error than its signal adds. Its direction forecasts are right `{python} f"{S.loc['Deep neural network', 'Hit rate (%)']:.1f}"`% of the time, which the Pesaran-Timmermann test rates at p = `{python} f"{S.loc['Deep neural network', 'PT p-value']:.3f}"`. That test treats currencies in the same month as independent, so the p-value is too small and is best read as weak evidence at most.
 
 ```{python}
 #| label: fig-panel-cssed
@@ -271,7 +271,8 @@ for label, g_ in (("High VIX", fr[fr["high"]]), ("Low VIX", fr[~fr["high"]])):
                  **{n: F.r2_os(g_["actual"].to_numpy(), g_[c].to_numpy()) for n, c in MODELS.items()}})
 reg = pd.DataFrame(rows)
 hi = fr[fr["high"]]
-CW_HIGH = {c: F.clark_west(hi["actual"].to_numpy(), hi[c].to_numpy())["p"] for c in MODELS.values()}
+CW_HIGH = {c: F.clark_west_panel(hi["actual"].to_numpy(), hi[c].to_numpy(), hi["date"].to_numpy())["p"] for c in MODELS.values()}
+CW_POOLED = F.clark_west(hi["actual"].to_numpy(), hi["dnn"].to_numpy())["p"]
 table(reg, {n: "{:.2f}" for n in MODELS})
 ```
 
@@ -281,7 +282,7 @@ RG = reg.set_index("Regime")
 CC = by_ccy.set_index("Currency")
 ```
 
-The pooled result hides a sharp split. In the `{python} int(RG.loc['High VIX', 'Months'])` high-risk months the DNN beats the random walk with an $R^2_{OS}$ of `{python} f"{RG.loc['High VIX', 'Deep neural network']:.2f}"`%, significant at the 5% level by the Clark-West test (p = `{python} f"{CW_HIGH['dnn']:.3f}"`); the ensemble gives `{python} f"{RG.loc['High VIX', 'Ensemble (EN + DNN)']:.2f}"`% (p = `{python} f"{CW_HIGH['ensemble']:.3f}"`). In the `{python} int(RG.loc['Low VIX', 'Months'])` calm months it loses badly (`{python} f"{RG.loc['Low VIX', 'Deep neural network']:.2f}"`%). This is the pattern Filippou et al. (2020) predict: fundamentals, interacted with global risk, carry information when risk is high and mostly noise otherwise. A model that only forecasts when the VIX is above its historical median, and otherwise defers to the random walk, would have kept the gain and avoided the loss. Across currencies the DNN does best for the euro (`{python} f"{CC.loc['EUR', 'Deep neural network']:.2f}"`%) and worst for the yen (`{python} f"{CC.loc['JPY', 'Deep neural network']:.2f}"`%), whose 2013–2015 and 2021–2022 moves were driven by Bank of Japan policy that the differentials capture poorly. With 48 high-risk months the regime result is suggestive rather than conclusive, but it was the hypothesis stated before the test, not one found by searching across splits.
+The pooled result hides a split, but not a significant one. In the `{python} int(RG.loc['High VIX', 'Months'])` high-risk months the DNN has an $R^2_{OS}$ of `{python} f"{RG.loc['High VIX', 'Deep neural network']:.2f}"`% and the ensemble `{python} f"{RG.loc['High VIX', 'Ensemble (EN + DNN)']:.2f}"`%, against `{python} f"{RG.loc['Low VIX', 'Deep neural network']:.2f}"`% for the DNN in the `{python} int(RG.loc['Low VIX', 'Months'])` calm months. The direction is the one Filippou et al. (2020) predict: fundamentals, interacted with global risk, matter more when risk is high. The evidence is weak, though. With standard errors clustered by month the Clark-West p-value is `{python} f"{CW_HIGH['dnn']:.2f}"` for the DNN and `{python} f"{CW_HIGH['ensemble']:.2f}"` for the ensemble. Treating the six currencies in a month as independent would give the DNN p = `{python} f"{CW_POOLED:.3f}"`, which is how an earlier version of this report came to call the result significant. Most of the gain comes from a handful of months, January 2016 above all. Across currencies the DNN does best for the euro (`{python} f"{CC.loc['EUR', 'Deep neural network']:.2f}"`%) and worst for the yen (`{python} f"{CC.loc['JPY', 'Deep neural network']:.2f}"`%), whose 2013–2015 fall was driven by Bank of Japan policy that the differentials capture poorly. The split by risk was the hypothesis stated before the test, not one found by searching, but `{python} int(RG.loc['High VIX', 'Months'])` months cannot confirm it.
 
 ## Economic value
 
@@ -320,11 +321,13 @@ An earlier draft of this project reported an out-of-sample $R^2$ of 0.75% for th
 | K-fold cross-validation for the Elastic Net | Folds trained on future data | Time-series cross-validation |
 | No significance test | Positive R² could not be separated from luck | Clark-West and Pesaran-Timmermann tests |
 
+Two further errors were found in a December 2026 review and are corrected here. The Clark-West test pooled currency-months as if they were independent, which made the high-risk result look significant (p = 0.04); clustered by month it is not. And two quarterly series (Australian CPI and Swiss unemployment) are stamped at the start of their quarter and were used before the quarter had ended; they now wait until it has.
+
 # Conclusion
 
-The random walk remains hard to beat. For daily USD/JPY a GARCH model adds nothing to the forecast of the return but forecasts its volatility well. For monthly returns of six major currencies, machine-learning models built on macro fundamentals and global risk lose to the random walk on average, because the signal is too weak to pay for the variance of the forecasts in calm periods. In high-risk months, though, the neural network's forecasts are significantly better than the random walk, which supports the idea that fundamentals matter for exchange rates mainly when global risk is elevated.
+The random walk remains hard to beat. For daily USD/JPY a GARCH model adds nothing to the forecast of the return but forecasts its volatility well. For monthly returns of six major currencies, machine-learning models built on macro fundamentals and global risk lose to the random walk on average, because the signal is too weak to pay for the variance of the forecasts in calm periods. In high-risk months the neural network's forecasts are slightly better than the random walk, in line with the idea that fundamentals matter mainly when global risk is elevated, but the gain is not statistically significant and rests on a few months.
 
-Two practical implications follow. A forecaster should shrink currency forecasts strongly toward zero, as the Elastic Net does on its own, and should switch fundamentals-based signals on only in high-risk regimes. And claims of beating the random walk need to be checked for look-ahead and data errors before they are believed: the earlier version of this project is a case in point.
+Two practical implications follow. A forecaster should shrink currency forecasts strongly toward zero, as the Elastic Net does on its own. And claims of beating the random walk need to be checked for look-ahead, data errors and overstated significance before they are believed: the earlier version of this project is a case in point.
 
 **Limitations.** The panel is small for a neural network (`{python} f"{len(panel):,}"` currency-months), FRED's OECD series end early for Japanese inflation and euro-area unemployment, and the strategy results ignore transaction costs. The study uses revised rather than vintage macro data, which slightly favours the fundamentals.
 
